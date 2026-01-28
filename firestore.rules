@@ -1,0 +1,141 @@
+/**
+ * This ruleset enforces a strict user-ownership security model for the EduConnect application.
+ *
+ * Core Philosophy:
+ * The security model is centered around the principle that users have exclusive control over their
+ * own data. All user-specific information, including their primary account document and their
+ * profile, is stored within a path structure that is keyed by their unique user ID. This ensures
+ * that authorization checks are simple, fast, and secure.
+ *
+ * Data Structure:
+ * All user data is nested under the top-level `/users` collection. Each user is represented by a
+ * document at `/users/{userId}`, and their corresponding profile is stored in a subcollection at
+ * `/users/{userId}/userProfiles/{profileId}`. This creates a clear 1:1 relationship and leverages
+ * path-based security.
+ *
+ * Key Security Decisions:
+ * - User Data Privacy: All reads and writes to a user's data tree (`/users/{userId}/...`) are
+ *   restricted to the authenticated owner of that data.
+ * - No User Enumeration: Listing the entire `/users` collection is explicitly disallowed to
+ *   prevent malicious actors from scraping user data.
+ * - Self-Service Account Creation: A newly authenticated user is permitted to create their own
+ *   user document (`/users/{userId}`), but not anyone else's.
+ * - Relational Integrity: On document creation, rules validate that key identifiers (like `id`
+ *   and `userId`) are correctly set to match the document's path, ensuring data consistency.
+ *   These identifiers are immutable once set.
+ *
+ * Denormalization for Authorization:
+ * The primary security mechanism is path-based ownership. By placing the user's UID directly in
+ * the document path (`/users/{userId}`), we avoid the need for slow and costly `get()` calls to
+ * other documents for authorization checks. This is the most efficient and secure way to
+ * manage user-owned data.
+ *
+ * Structural Segregation:
+ * The separation of `User` and `UserProfile` data into a parent document and a subcollection
+ * provides a clear and organized structure for managing different aspects of a user's data while
+ * maintaining the same ownership-based security context.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------------
+    // Helper Functions
+    // ------------------------------------------------------------------------
+
+    /**
+     * Checks if the current request is from an authenticated user.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * Checks if the currently authenticated user's UID matches the given userId.
+     * This is the primary function for establishing document ownership.
+     */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /**
+     * Checks for ownership on an existing document. Used for safe updates and deletes
+     * to prevent operations on non-existent resources.
+     */
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+
+    /**
+     * Validates the incoming User document on creation.
+     * Ensures the internal 'id' field matches the user's auth UID and the document path.
+     */
+    function hasValidUserCreateData(userId) {
+      let incomingData = request.resource.data;
+      return incomingData.id == userId;
+    }
+
+    /**
+     * Validates the User document on update.
+     * Enforces the immutability of the 'id' field to prevent re-associating the document.
+     */
+    function hasValidUserUpdateData() {
+      return request.resource.data.id == resource.data.id;
+    }
+
+    /**
+     * Validates the incoming UserProfile document on creation.
+     * Ensures the internal 'userId' field correctly references the parent user document path.
+     */
+    function hasValidProfileCreateData(userId) {
+      let incomingData = request.resource.data;
+      return incomingData.userId == userId;
+    }
+
+    /**
+     * Validates the UserProfile document on update.
+     * Enforces the immutability of the 'userId' field to prevent re-associating the profile.
+     */
+    function hasValidProfileUpdateData() {
+      return request.resource.data.userId == resource.data.userId;
+    }
+
+
+    // ------------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------------
+
+    /**
+     * @description Manages user account documents. Users can create, read, update, and
+     *              delete their own account document. Listing all users is forbidden.
+     * @path        /users/{userId}
+     * @allow       (create) A new user 'user_123' creates their own document at `/users/user_123`.
+     * @deny        (list) Any user tries to list all documents in the `/users` collection.
+     * @deny        (update) User 'user_abc' tries to update the document at `/users/user_xyz`.
+     * @principle   Restricts access to a user's own data tree and prevents user enumeration.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && hasValidUserCreateData(userId);
+      allow update: if isExistingOwner(userId) && hasValidUserUpdateData();
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Manages user profile sub-documents. A user has full control over their own
+       *              profile document(s) nested under their main user document.
+       * @path        /users/{userId}/userProfiles/{profileId}
+       * @allow       (create) User 'user_123' creates a profile document at `/users/user_123/userProfiles/profile_abc`.
+       * @deny        (get) User 'user_abc' tries to read a profile at `/users/user_xyz/userProfiles/profile_123`.
+       * @principle   Enforces document ownership inherited from the parent document's path.
+       */
+      match /userProfiles/{profileId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && hasValidProfileCreateData(userId);
+        allow update: if isExistingOwner(userId) && hasValidProfileUpdateData();
+        allow delete: if isExistingOwner(userId);
+      }
+    }
+  }
+}
