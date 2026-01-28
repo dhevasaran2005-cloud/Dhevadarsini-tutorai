@@ -1,7 +1,7 @@
 "use client";
 
 import Link from 'next/link';
-import { BookOpen, Lightbulb, User, LogOut } from 'lucide-react';
+import { BookOpen, Lightbulb, User, LogOut, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
@@ -42,6 +42,12 @@ const Header = () => {
             <Link href="/recommendations" className="flex items-center">
               <Lightbulb className="mr-2 h-4 w-4" />
               Recommendations
+            </Link>
+          </Button>
+           <Button variant="ghost" asChild>
+            <Link href="/chatbot" className="flex items-center">
+              <MessageSquare className="mr-2 h-4 w-4" />
+              Chatbot
             </Link>
           </Button>
         </nav>
