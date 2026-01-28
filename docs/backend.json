@@ -36,8 +36,7 @@
         "id",
         "firstName",
         "lastName",
-        "email",
-        "userType"
+        "email"
       ]
     },
     "UserProfile": {
@@ -79,8 +78,7 @@
   },
   "auth": {
     "providers": [
-      "password",
-      "anonymous"
+      "password"
     ]
   },
   "firestore": {
